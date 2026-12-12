@@ -487,18 +487,26 @@ fn format_content(content: &str, formatting_config: &Configuration) -> Result<St
     let is_txn = matches!(dir, Directive::Transaction(_));
     let is_balance = matches!(dir, Directive::Balance(_));
     let is_comment = matches!(dir, Directive::Comment(_));
+
+    let next_is_txn_body = (is_comment || matches!(dir, Directive::Raw(_)))
+      && starts_indented(dir, &content);
     if let Some(prev_end) = prev_end_line {
       let start_line = directive_start_line(dir, &content);
       let mut blank_lines = start_line.saturating_sub(prev_end + 1).min(2);
       if formatting_config.compact_balance_spacing && prev_is_balance && is_balance {
         blank_lines = 0;
       }
+      if prev_is_txn && next_is_txn_body {
+        blank_lines = 0;
+      }
       // preserve at least one and at most 2 empty lines whenever a transaction is involved
-      let txn_min = if (prev_is_txn || is_txn) && !(prev_is_comment && is_txn) {
-        1
-      } else {
-        0
-      };
+      let txn_min =
+        if (prev_is_txn || is_txn) && !(prev_is_comment && is_txn) && !next_is_txn_body
+        {
+          1
+        } else {
+          0
+        };
       if blank_lines < txn_min {
         blank_lines = txn_min;
       }
@@ -663,6 +671,16 @@ fn directive_end_line(dir: &Directive<'_>, text: &str) -> usize {
   let span = directive_span(dir);
   let end_offset = span.end.saturating_sub(1);
   line_at_offset(text, end_offset)
+}
+
+fn starts_indented(dir: &Directive<'_>, text: &str) -> bool {
+  let span = directive_span(dir);
+  let line_start = text[..span.start].rfind('\n').map(|i| i + 1).unwrap_or(0);
+  text[line_start..]
+    .chars()
+    .take_while(|c| *c == ' ' || *c == '\t')
+    .count()
+    > 0
 }
 
 fn leading_indent_width(line: &str, indent_width: u8) -> usize {
