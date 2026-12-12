@@ -32,7 +32,7 @@ fn exits_zero_when_already_formatted() -> Result<()> {
 }
 
 #[test]
-fn rewrites_and_nonzero_when_changes() -> Result<()> {
+fn rewrites_when_changes() -> Result<()> {
   let temp = assert_fs::TempDir::new()?;
   let file = temp.child("needs-format.beancount");
   file.write_str(UNFORMATTED)?;
@@ -42,7 +42,7 @@ fn rewrites_and_nonzero_when_changes() -> Result<()> {
 
   cmd
     .assert()
-    .failure()
+    .success()
     .stdout(predicate::str::is_empty())
     .stderr(predicate::str::contains(format!(
       "formatting: {}",
@@ -145,7 +145,7 @@ new-line-kind = "crlf"
 
   cmd
     .assert()
-    .failure()
+    .success()
     .stdout(predicate::str::is_empty())
     .stderr(predicate::str::contains(format!(
       "formatting: {}",
@@ -175,7 +175,7 @@ compact-balance-spacing = true
 
   cmd
     .assert()
-    .failure()
+    .success()
     .stdout(predicate::str::is_empty())
     .stderr(predicate::str::contains(format!(
       "formatting: {}",
