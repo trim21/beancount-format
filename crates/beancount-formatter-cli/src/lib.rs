@@ -50,6 +50,7 @@ where
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RunOutcome {
   pub any_changed: bool,
+  pub check_mode: bool,
 }
 
 fn execute(args: Cli) -> Result<RunOutcome> {
@@ -82,7 +83,10 @@ fn execute(args: Cli) -> Result<RunOutcome> {
     }
   }
 
-  Ok(RunOutcome { any_changed })
+  Ok(RunOutcome {
+    any_changed,
+    check_mode: args.check,
+  })
 }
 
 impl Cli {

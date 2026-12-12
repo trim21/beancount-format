@@ -1,0 +1,8 @@
+2025-01-01 * "grocery" "bought food"
+  Assets:Checking                                          -10.00 EUR
+  Expenses:Food                                             10.00 EUR
+
+; monthly note
+2025-01-02 * "rent" "monthly rent"
+  Assets:Checking                                         -790.00 EUR
+  Expenses:Rent                                            790.00 EUR
