@@ -1,0 +1,10 @@
+plugin "beancount.plugins.implicit_prices"
+
+plugin "plugins.effective_date" "{
+  'Expenses:Rent': {
+    'prepaid': 'Assets:PrepaidRent',
+    'accrued': 'Liabilities:AccruedRent',
+  },
+}"
+
+plugin "some.other.plugin" "{ 'option': 'value' }"
