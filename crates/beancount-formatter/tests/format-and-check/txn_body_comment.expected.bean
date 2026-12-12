@@ -4,9 +4,9 @@
   file_source: "statement-2025-05-31.pdf"
   tx_type: "TRANSFER"
   transfer_ref: "REF1234567890123456789"
-  Assets:Checking                                              -790.00 EUR
+  Assets:Checking                                         -790.00 EUR
     date: 2025-05-28
     file_source: "statement-2025-05-31.pdf"
-  Expenses:Rent                                                 790.00 EUR
+  Expenses:Rent                                            790.00 EUR
     date: 2025-06-01
     effective_date: "2025-06-01"
