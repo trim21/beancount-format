@@ -29,7 +29,7 @@ jobs:
         with:
           token: ${{ github.token }}
           fromTag: ${{ github.ref_name }}
-          toTag: ${{ env.previousTag }}
+          toTag: ${{ steps.tag.outputs.previousTag }}
           restrictToTypes: feat,fix,revert
 
       - name: Upload Github Release
@@ -37,4 +37,4 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CHANGELOG: '${{ steps.changelog.outputs.changes }}'
-          EXTRA_OPTS: "${{ env.preRelease == 'true' && '-p' || '' }}"
+          EXTRA_OPTS: "${{ steps.tag.outputs.preRelease == 'true' && '--prerelease --latest=false' || '--latest' }}"
