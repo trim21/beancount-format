@@ -331,13 +331,6 @@ impl<'a> FormatterContext<'a> {
   }
 
   fn format_transaction(&mut self, txn: &ast::Transaction<'a>, full_source: &str) {
-    let txn_text = &full_source[txn.span.start..txn.span.end];
-    let mut lines: Vec<String> = txn_text
-      .replace("\r\n", "\n")
-      .lines()
-      .map(|l| l.to_string())
-      .collect();
-
     let mut header_parts: Vec<String> = Vec::new();
     header_parts.push(txn.date.content.trim().to_string());
     if let Some(flag) = &txn.txn {
@@ -357,78 +350,124 @@ impl<'a> FormatterContext<'a> {
       header_line =
         append_comment(header_line, &format_comment(comment), self.config, false);
     }
-    lines[0] = header_line;
 
-    let mut posting_line_indices = Vec::new();
+    let postings = txn
+      .body
+      .iter()
+      .filter_map(|item| match item {
+        ast::TransactionBody::Posting(posting) => Some(posting),
+        _ => None,
+      })
+      .collect::<Vec<_>>();
+
     let mut min_indent = usize::MAX;
-
-    for posting in &txn.postings {
-      let offset = posting.span.start.saturating_sub(txn.span.start);
-      let line_idx = count_newlines_up_to(txn_text, offset);
-      posting_line_indices.push(line_idx);
-      if let Some(line) = lines.get(line_idx) {
-        let indent = leading_indent_width(line, self.config.indent_width);
-        min_indent = min_indent.min(indent);
-      }
+    for posting in &postings {
+      let indent = leading_indent_width(
+        &full_source[posting.content.span.start..],
+        self.config.indent_width,
+      );
+      min_indent = min_indent.min(indent);
     }
 
     if min_indent == usize::MAX {
       min_indent = (self.config.indent_width as usize) * 2;
     }
 
-    for (posting, &line_idx) in txn.postings.iter().zip(posting_line_indices.iter()) {
-      let flag = posting.opt_flag.as_ref().map(|f| f.content.trim());
-      let account = posting.account.content.trim();
-      let trailing =
-        if let Some(amount) = posting.amount.as_ref().and_then(format_amount) {
-          let mut parts = vec![amount];
-          if let Some(cost) = posting.cost_spec.as_ref() {
-            parts.push(compact_ws(cost.raw.content));
+    let mut lines = Vec::with_capacity(txn.body.len() + 1);
+    lines.push(header_line);
+
+    for item in &txn.body {
+      match item {
+        ast::TransactionBody::Posting(posting_item) => {
+          let posting = &posting_item.content;
+          let flag = posting.opt_flag.as_ref().map(|f| f.content.trim());
+          let account = posting.account.content.trim();
+          let trailing =
+            if let Some(amount) = posting.amount.as_ref().and_then(format_amount) {
+              let mut parts = vec![amount];
+              if let Some(cost) = posting.cost_spec.as_ref() {
+                parts.push(compact_ws(cost.raw.content));
+              }
+              if let Some(price_op) = posting.price_operator.as_ref() {
+                parts.push(match price_op.content {
+                  PriceOperator::PerUnit => "@".to_string(),
+                  PriceOperator::Total => "@@".to_string(),
+                });
+              }
+              if let Some(price_ann) = posting.price_annotation.as_ref() {
+                parts.push(compact_ws(price_ann.raw.content));
+              }
+              Some(parts.join(" "))
+            } else {
+              None
+            };
+
+          let mut line = String::new();
+          line.push_str(&" ".repeat(min_indent));
+          if let Some(f) = flag {
+            line.push_str(f);
+            line.push(' ');
           }
-          if let Some(price_op) = posting.price_operator.as_ref() {
-            parts.push(match price_op.content {
-              PriceOperator::PerUnit => "@".to_string(),
-              PriceOperator::Total => "@@".to_string(),
-            });
+          line.push_str(account);
+
+          line = align_trailing(line, trailing, self.config.line_width as usize);
+
+          if let Some(comment) = &posting_item.comment {
+            line = append_comment(line, &format_comment(comment), self.config, true);
           }
-          if let Some(price_ann) = posting.price_annotation.as_ref() {
-            parts.push(compact_ws(price_ann.raw.content));
-          }
-          Some(parts.join(" "))
-        } else {
-          None
-        };
 
-      let mut line = String::new();
-      line.push_str(&" ".repeat(min_indent));
-      if let Some(f) = flag {
-        line.push_str(f);
-        line.push(' ');
+          lines.push(line);
+        }
+        ast::TransactionBody::KeyValue(kv) => {
+          let slice = &full_source[kv.content.span.start..kv.content.span.end];
+          lines.push(self.format_normalized_slice(slice));
+        }
+        ast::TransactionBody::TagsLinks(tags_links) => {
+          let Some(first) = tags_links.content.first() else {
+            continue;
+          };
+          let last = tags_links
+            .content
+            .last()
+            .expect("non-empty tags/links list");
+          let line_start = full_source[..first.span.start]
+            .rfind('\n')
+            .map(|i| i + 1)
+            .unwrap_or(0);
+          let anchor = tags_links
+            .comment
+            .as_ref()
+            .map(|comment| comment.span.end)
+            .unwrap_or(last.span.end);
+          let line_end = full_source[anchor..]
+            .find('\n')
+            .map(|i| anchor + i)
+            .unwrap_or(full_source.len());
+          lines.push(self.format_normalized_slice(&full_source[line_start..line_end]));
+        }
+        ast::TransactionBody::Comment(comment) => {
+          let slice = &full_source[comment.span.start..comment.span.end];
+          lines.push(self.format_normalized_slice(slice));
+        }
       }
-      line.push_str(account);
-
-      line = align_trailing(line, trailing, self.config.line_width as usize);
-
-      if let Some(comment) = &posting.comment {
-        line = append_comment(line, &format_comment(comment), self.config, true);
-      }
-
-      if let Some(slot) = lines.get_mut(line_idx) {
-        *slot = line;
-      }
-    }
-
-    for (idx, line) in lines.iter_mut().enumerate().skip(1) {
-      if posting_line_indices.contains(&idx) {
-        continue;
-      }
-      *line = normalize_indentation(line, self.config.indent_width);
     }
 
     self.write(&lines.join("\n"));
   }
 
-  fn format_key_values(&mut self, key_values: &[ast::KeyValue<'a>], full_source: &str) {
+  fn format_normalized_slice(&self, slice: &str) -> String {
+    let mut text = normalize_indentation(slice, self.config.indent_width);
+    if text.ends_with('\n') {
+      text.pop();
+    }
+    text
+  }
+
+  fn format_key_values(
+    &mut self,
+    key_values: &[ast::MetadataItem<'a>],
+    full_source: &str,
+  ) {
     if key_values.is_empty() {
       return;
     }
@@ -438,11 +477,11 @@ impl<'a> FormatterContext<'a> {
     for kv in key_values {
       self.write("\n");
 
-      let slice = &full_source[kv.span.start..kv.span.end];
-      let mut text = normalize_indentation(slice, self.config.indent_width);
-      if text.ends_with('\n') {
-        text.pop();
-      }
+      let span = match kv {
+        ast::MetadataItem::KeyValue(kv) => kv.content.span,
+        ast::MetadataItem::Comment(comment) => comment.span,
+      };
+      let text = self.format_normalized_slice(&full_source[span.start..span.end]);
 
       if text.starts_with(char::is_whitespace) {
         self.write(&text);
@@ -470,7 +509,17 @@ fn format_content(content: &str, formatting_config: &Configuration) -> Result<St
     format!("{}\n", content)
   };
 
-  let directives = parse_source(&content);
+  let mut content = content;
+  let mut directives = parse_source(&content);
+  loop {
+    let ranges = legacy_blank_line_ranges(&content, &directives);
+    if ranges.is_empty() {
+      break;
+    }
+    drop(directives);
+    content = remove_ranges(&content, &ranges);
+    directives = parse_source(&content);
+  }
 
   let newline = match formatting_config.new_line {
     NewLineKind::LF => "\n",
@@ -487,6 +536,7 @@ fn format_content(content: &str, formatting_config: &Configuration) -> Result<St
     let is_txn = matches!(dir, Directive::Transaction(_));
     let is_balance = matches!(dir, Directive::Balance(_));
     let is_comment = matches!(dir, Directive::Comment(_));
+
     if let Some(prev_end) = prev_end_line {
       let start_line = directive_start_line(dir, &content);
       let mut blank_lines = start_line.saturating_sub(prev_end + 1).min(2);
@@ -663,6 +713,54 @@ fn directive_end_line(dir: &Directive<'_>, text: &str) -> usize {
   let span = directive_span(dir);
   let end_offset = span.end.saturating_sub(1);
   line_at_offset(text, end_offset)
+}
+
+fn starts_indented(dir: &Directive<'_>, text: &str) -> bool {
+  let span = directive_span(dir);
+  let line_start = text[..span.start].rfind('\n').map(|i| i + 1).unwrap_or(0);
+  text[line_start..]
+    .chars()
+    .take_while(|c| *c == ' ' || *c == '\t')
+    .count()
+    > 0
+}
+
+fn legacy_blank_line_ranges(
+  content: &str,
+  directives: &[Directive<'_>],
+) -> Vec<(usize, usize)> {
+  let mut ranges = Vec::new();
+  for pair in directives.windows(2) {
+    if matches!(pair[0], Directive::Transaction(_))
+      && matches!(pair[1], Directive::Comment(_) | Directive::Raw(_))
+      && starts_indented(&pair[1], content)
+    {
+      let start = directive_span(&pair[0]).end;
+      let end = directive_span(&pair[1]).start;
+      if start < end
+        && content[start..end]
+          .chars()
+          .all(|c| matches!(c, ' ' | '\t' | '\r' | '\n'))
+      {
+        ranges.push((start, end));
+      }
+    }
+  }
+  ranges
+}
+
+fn remove_ranges(content: &str, ranges: &[(usize, usize)]) -> String {
+  let mut rebuilt = String::with_capacity(content.len());
+  let mut last = 0;
+  for &(start, end) in ranges {
+    if start < last {
+      continue;
+    }
+    rebuilt.push_str(&content[last..start]);
+    last = end;
+  }
+  rebuilt.push_str(&content[last..]);
+  rebuilt
 }
 
 fn leading_indent_width(line: &str, indent_width: u8) -> usize {
