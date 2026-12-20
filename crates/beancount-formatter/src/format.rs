@@ -362,17 +362,8 @@ impl<'a> FormatterContext<'a> {
 
     let mut min_indent = usize::MAX;
     for posting in &postings {
-      let offset = posting.content.span.start;
-      let line_start = full_source[..offset]
-        .rfind('\n')
-        .map(|i| i + 1)
-        .unwrap_or(0);
-      let line_end = full_source[line_start..]
-        .find('\n')
-        .map(|i| line_start + i)
-        .unwrap_or(full_source.len());
       let indent = leading_indent_width(
-        &full_source[line_start..line_end],
+        &full_source[posting.content.span.start..],
         self.config.indent_width,
       );
       min_indent = min_indent.min(indent);
