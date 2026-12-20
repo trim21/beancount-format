@@ -585,10 +585,8 @@ fn format_content(content: &str, formatting_config: &Configuration) -> Result<St
     prev_is_comment = is_comment;
     in_txn_group = if is_txn {
       true
-    } else if in_txn_group && (is_comment || is_raw) && starts_indented(dir, &content) {
-      true
     } else {
-      false
+      in_txn_group && (is_comment || is_raw) && starts_indented(dir, &content)
     };
   }
 
