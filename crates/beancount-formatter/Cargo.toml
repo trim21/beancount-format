@@ -14,5 +14,5 @@ beancount-parser = { workspace = true }
 serde = { workspace = true }
 
 [dev-dependencies]
-serde_json = "1.0.154"
-similar = { version = "3.2.1", features = ["unicode"] }
+serde_json = "1.0.157"
+similar = { version = "3.3.0", features = ["unicode"] }
