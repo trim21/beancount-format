@@ -36,5 +36,5 @@ jobs:
         run: gh release create "${GITHUB_REF}" --notes "${CHANGELOG}" $EXTRA_OPTS
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CHANGELOG: "${{ steps.changelog.outputs.changes }}"
+          CHANGELOG: '${{ steps.changelog.outputs.changes }}'
           EXTRA_OPTS: "${{ steps.tag.outputs.preRelease == 'true' && '--prerelease --latest=false' || '--latest' }}"
