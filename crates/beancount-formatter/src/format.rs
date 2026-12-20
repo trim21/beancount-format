@@ -243,6 +243,7 @@ impl Writer {
 struct FormatterContext<'a> {
   config: &'a Configuration,
   writer: Writer,
+  last_txn_min_indent: Option<usize>,
 }
 
 impl<'a> FormatterContext<'a> {
@@ -250,6 +251,7 @@ impl<'a> FormatterContext<'a> {
     Self {
       config,
       writer: Writer::with_capacity(capacity),
+      last_txn_min_indent: None,
     }
   }
 
@@ -268,6 +270,51 @@ impl<'a> FormatterContext<'a> {
     if self.writer.buf.ends_with('\n') {
       self.writer.buf.pop();
     }
+  }
+
+  fn format_txn_raw_body(&mut self, slice: &str) {
+    let text = normalize_indentation(slice, self.config.indent_width);
+
+    let mut blob_min_indent: Option<usize> = None;
+    for line in text.lines() {
+      if split_posting_line(line).is_some() {
+        let width = leading_indent_width(line, self.config.indent_width);
+        blob_min_indent = Some(match blob_min_indent {
+          Some(min) => min.min(width),
+          None => width,
+        });
+      }
+    }
+
+    let indent = self.last_txn_min_indent.unwrap_or_else(|| {
+      blob_min_indent.unwrap_or(self.config.indent_width as usize * 2)
+    });
+
+    let mut out: Vec<String> = Vec::new();
+    for line in text.lines() {
+      let (code, comment) = split_line_comment(line);
+      if let Some((flag, account, tail)) = split_posting_line(code) {
+        let mut rebuilt = " ".repeat(indent);
+        if let Some(f) = flag {
+          rebuilt.push_str(f);
+          rebuilt.push(' ');
+        }
+        rebuilt.push_str(account);
+        rebuilt = align_trailing(
+          rebuilt,
+          Some(compact_ws(tail)),
+          self.config.line_width as usize,
+        );
+        if let Some(c) = comment {
+          rebuilt = append_comment(rebuilt, &format_raw_comment(c), self.config, true);
+        }
+        out.push(rebuilt);
+      } else {
+        out.push(line.to_string());
+      }
+    }
+
+    self.write(&out.join("\n"));
   }
 
   fn format_directive(&mut self, dir: &Directive<'a>, full_source: &str) {
@@ -376,6 +423,12 @@ impl<'a> FormatterContext<'a> {
       min_indent = (self.config.indent_width as usize) * 2;
     }
 
+    self.last_txn_min_indent = if txn.postings.is_empty() {
+      None
+    } else {
+      Some(min_indent)
+    };
+
     for (posting, &line_idx) in txn.postings.iter().zip(posting_line_indices.iter()) {
       let flag = posting.opt_flag.as_ref().map(|f| f.content.trim());
       let account = posting.account.content.trim();
@@ -482,23 +535,32 @@ fn format_content(content: &str, formatting_config: &Configuration) -> Result<St
   let mut prev_is_txn = false;
   let mut prev_is_balance = false;
   let mut prev_is_comment = false;
+  let mut in_txn_group = false;
 
   for dir in directives.iter() {
     let is_txn = matches!(dir, Directive::Transaction(_));
     let is_balance = matches!(dir, Directive::Balance(_));
     let is_comment = matches!(dir, Directive::Comment(_));
+    let is_raw = matches!(dir, Directive::Raw(_));
+
+    let next_is_txn_body = (is_comment || is_raw) && starts_indented(dir, &content);
     if let Some(prev_end) = prev_end_line {
       let start_line = directive_start_line(dir, &content);
       let mut blank_lines = start_line.saturating_sub(prev_end + 1).min(2);
       if formatting_config.compact_balance_spacing && prev_is_balance && is_balance {
         blank_lines = 0;
       }
+      if prev_is_txn && next_is_txn_body {
+        blank_lines = 0;
+      }
       // preserve at least one and at most 2 empty lines whenever a transaction is involved
-      let txn_min = if (prev_is_txn || is_txn) && !(prev_is_comment && is_txn) {
-        1
-      } else {
-        0
-      };
+      let txn_min =
+        if (prev_is_txn || is_txn) && !(prev_is_comment && is_txn) && !next_is_txn_body
+        {
+          1
+        } else {
+          0
+        };
       if blank_lines < txn_min {
         blank_lines = txn_min;
       }
@@ -507,13 +569,25 @@ fn format_content(content: &str, formatting_config: &Configuration) -> Result<St
       }
     }
 
-    ctx.format_directive(dir, &content);
+    let is_txn_body_raw = is_raw && in_txn_group && starts_indented(dir, &content);
+    if is_txn_body_raw {
+      let span = directive_span(dir);
+      let slice = &content[span.start..span.end];
+      ctx.format_txn_raw_body(slice);
+    } else {
+      ctx.format_directive(dir, &content);
+    }
     ctx.write(newline);
 
     prev_end_line = Some(directive_end_line(dir, &content));
     prev_is_txn = is_txn;
     prev_is_balance = is_balance;
     prev_is_comment = is_comment;
+    in_txn_group = if is_txn {
+      true
+    } else {
+      in_txn_group && (is_comment || is_raw) && starts_indented(dir, &content)
+    };
   }
 
   // From this point on we only normalize newline style; the per-node formatter
@@ -665,6 +739,16 @@ fn directive_end_line(dir: &Directive<'_>, text: &str) -> usize {
   line_at_offset(text, end_offset)
 }
 
+fn starts_indented(dir: &Directive<'_>, text: &str) -> bool {
+  let span = directive_span(dir);
+  let line_start = text[..span.start].rfind('\n').map(|i| i + 1).unwrap_or(0);
+  text[line_start..]
+    .chars()
+    .take_while(|c| *c == ' ' || *c == '\t')
+    .count()
+    > 0
+}
+
 fn leading_indent_width(line: &str, indent_width: u8) -> usize {
   let mut width = 0usize;
   for ch in line.chars() {
@@ -675,6 +759,69 @@ fn leading_indent_width(line: &str, indent_width: u8) -> usize {
     }
   }
   width
+}
+
+fn split_line_comment(line: &str) -> (&str, Option<&str>) {
+  let mut in_string = false;
+  let mut escape = false;
+  for (i, c) in line.char_indices() {
+    if escape {
+      escape = false;
+      continue;
+    }
+    match c {
+      '\\' if in_string => escape = true,
+      '"' => in_string = !in_string,
+      ';' if !in_string => {
+        return (&line[..i], Some(line[i..].trim()));
+      }
+      _ => {}
+    }
+  }
+  (line, None)
+}
+
+fn split_posting_line(line: &str) -> Option<(Option<&str>, &str, &str)> {
+  let rest = line.trim_start();
+  if rest.is_empty() || rest.starts_with(';') {
+    return None;
+  }
+
+  let mut account_part = rest;
+  let mut flag: Option<&str> = None;
+  let bytes = rest.as_bytes();
+  if bytes.len() >= 2
+    && matches!(bytes[0], b'*' | b'!' | b'?' | b'#')
+    && bytes[1] == b' '
+  {
+    flag = Some(&rest[..1]);
+    account_part = rest[2..].trim_start();
+  }
+
+  let account_end = account_part
+    .find(char::is_whitespace)
+    .unwrap_or(account_part.len());
+  let account = &account_part[..account_end];
+  if account.is_empty() || account.starts_with('"') || account.ends_with(':') {
+    return None;
+  }
+
+  let tail = account_part[account_end..].trim();
+  if tail.is_empty() {
+    return None;
+  }
+
+  Some((flag, account, tail))
+}
+
+fn format_raw_comment(text: &str) -> String {
+  let trimmed = text.trim();
+  let without_semicolon = trimmed.strip_prefix(';').unwrap_or(trimmed).trim_start();
+  if without_semicolon.is_empty() {
+    ";".to_string()
+  } else {
+    format!("; {}", without_semicolon)
+  }
 }
 
 fn join_parts(parts: impl IntoIterator<Item = Option<String>>) -> String {
