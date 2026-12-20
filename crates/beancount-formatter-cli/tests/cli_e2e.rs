@@ -32,7 +32,7 @@ fn exits_zero_when_already_formatted() -> Result<()> {
 }
 
 #[test]
-fn rewrites_and_nonzero_when_changes() -> Result<()> {
+fn rewrites_and_exits_zero_when_changes() -> Result<()> {
   let temp = assert_fs::TempDir::new()?;
   let file = temp.child("needs-format.beancount");
   file.write_str(UNFORMATTED)?;
@@ -42,12 +42,53 @@ fn rewrites_and_nonzero_when_changes() -> Result<()> {
 
   cmd
     .assert()
+    .success()
+    .stdout(predicate::str::is_empty())
+    .stderr(predicate::str::contains(format!(
+      "formatting: {}",
+      to_posix_path(file.path())
+    )));
+
+  file.assert(eq(FORMATTED));
+  Ok(())
+}
+
+#[test]
+fn rewrites_and_nonzero_with_exit_code_when_changes() -> Result<()> {
+  let temp = assert_fs::TempDir::new()?;
+  let file = temp.child("needs-format.beancount");
+  file.write_str(UNFORMATTED)?;
+
+  let mut cmd: Command = cargo_bin_cmd!("beancount-format");
+  cmd.arg("--exit-code").arg(file.path());
+
+  cmd
+    .assert()
     .failure()
     .stdout(predicate::str::is_empty())
     .stderr(predicate::str::contains(format!(
       "formatting: {}",
       to_posix_path(file.path())
     )));
+
+  file.assert(eq(FORMATTED));
+  Ok(())
+}
+
+#[test]
+fn exits_zero_with_exit_code_when_already_formatted() -> Result<()> {
+  let temp = assert_fs::TempDir::new()?;
+  let file = temp.child("already.bean");
+  file.write_str(FORMATTED)?;
+
+  let mut cmd: Command = cargo_bin_cmd!("beancount-format");
+  cmd.arg("--exit-code").arg(file.path());
+
+  cmd
+    .assert()
+    .success()
+    .stdout(predicate::str::is_empty())
+    .stderr(predicate::str::is_empty());
 
   file.assert(eq(FORMATTED));
   Ok(())
@@ -89,6 +130,28 @@ fn check_mode_reports_without_writing() -> Result<()> {
     .stderr(predicate::str::contains(format!(
       "checking failed: {}",
       path_display
+    )));
+
+  file.assert(eq(UNFORMATTED));
+  Ok(())
+}
+
+#[test]
+fn check_mode_with_exit_code_reports_without_writing() -> Result<()> {
+  let temp = assert_fs::TempDir::new()?;
+  let file = temp.child("rewrite.beancount");
+  file.write_str(UNFORMATTED)?;
+
+  let mut cmd: Command = cargo_bin_cmd!("beancount-format");
+  cmd.arg("--check").arg("--exit-code").arg(file.path());
+
+  cmd
+    .assert()
+    .failure()
+    .stdout(predicate::str::is_empty())
+    .stderr(predicate::str::contains(format!(
+      "checking failed: {}",
+      to_posix_path(file.path())
     )));
 
   file.assert(eq(UNFORMATTED));
@@ -145,7 +208,7 @@ new-line-kind = "crlf"
 
   cmd
     .assert()
-    .failure()
+    .success()
     .stdout(predicate::str::is_empty())
     .stderr(predicate::str::contains(format!(
       "formatting: {}",
@@ -175,7 +238,7 @@ compact-balance-spacing = true
 
   cmd
     .assert()
-    .failure()
+    .success()
     .stdout(predicate::str::is_empty())
     .stderr(predicate::str::contains(format!(
       "formatting: {}",

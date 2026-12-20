@@ -13,7 +13,7 @@ __all__ = ["format_text", "main"]
 def main(argv: list[str] | None = None) -> None:
     """Run the CLI via the Rust backend.
 
-    Returns an exit code (0 when everything is formatted, 1 when changes are needed).
+    Runs the formatter and exits with the resulting process exit code.
     """
 
     sys.exit(_main(list(argv or sys.argv)))

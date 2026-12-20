@@ -42,7 +42,7 @@ fn main_py(args: Vec<String>) -> PyResult<bool> {
   let outcome = beancount_formatter_cli::main_with_args(args)
     .map_err(|err| PyRuntimeError::new_err(err.to_string()))?;
 
-  Ok(outcome.any_changed)
+  Ok(outcome.exit_non_zero)
 }
 
 #[pymodule]

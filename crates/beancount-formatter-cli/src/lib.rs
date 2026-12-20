@@ -23,6 +23,9 @@ pub struct Cli {
   /// Check if files are formatted without modifying them.
   #[arg(long)]
   pub check: bool,
+  /// Exit with a non-zero status if any file was modified (or would be modified with --check).
+  #[arg(long)]
+  pub exit_code: bool,
   /// Override maximum line width.
   #[arg(long, value_name = "WIDTH")]
   pub line_width: Option<u32>,
@@ -49,7 +52,7 @@ where
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RunOutcome {
-  pub any_changed: bool,
+  pub exit_non_zero: bool,
 }
 
 fn execute(args: Cli) -> Result<RunOutcome> {
@@ -82,7 +85,9 @@ fn execute(args: Cli) -> Result<RunOutcome> {
     }
   }
 
-  Ok(RunOutcome { any_changed })
+  Ok(RunOutcome {
+    exit_non_zero: any_changed && (args.check || args.exit_code),
+  })
 }
 
 impl Cli {
