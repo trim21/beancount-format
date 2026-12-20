@@ -64,6 +64,7 @@ impl SyncPluginHandler<Configuration> for BeancountPluginHandler {
         "https://cdn.jsdelivr.net/gh/trim21/beancount-format@gh-pages/dprint-plugin-beancount/latest.json".to_string(),
       ),
       supports_range_formatting: false,
+      skip_stable_format: false,
     }
   }
 
