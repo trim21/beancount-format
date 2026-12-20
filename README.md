@@ -6,8 +6,10 @@ Rust formatter for Beancount files with a reusable core library, a small CLI, an
 
 ### cli/pypi package
 
-- Format files in place (default): `beancount-format path/to/file.beancount`
+- Format files in place (exit 0 even if changes were made): `beancount-format path/to/file.beancount`
+- Format files in place and exit 1 if changes were made: `beancount-format --exit-code path/to/file.beancount`
 - Check without modifying (exit 1 if reformat needed): `beancount-format --check path/to/file.beancount`
+- `--check --exit-code` behaves the same as `--check`.
 
 ## Config
 
