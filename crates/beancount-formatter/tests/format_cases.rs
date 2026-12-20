@@ -160,6 +160,52 @@ fn format_and_check_fixtures() {
 }
 
 #[test]
+fn format_fixtures_are_idempotent() {
+  use std::ffi::OsStr;
+  use std::fs;
+  use std::path::Path;
+
+  use beancount_formatter::configuration::Configuration;
+  use beancount_formatter::format;
+
+  let fixtures_dir =
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/format-and-check");
+  let mut input_files = vec![];
+  for entry in fs::read_dir(&fixtures_dir).unwrap() {
+    let path = entry.unwrap().path();
+    if path.extension() != Some(OsStr::new("bean")) {
+      continue;
+    }
+    if !path
+      .file_name()
+      .and_then(|s| s.to_str())
+      .is_some_and(|s| s.ends_with(".input.bean"))
+    {
+      continue;
+    }
+    input_files.push(path);
+  }
+  input_files.sort();
+
+  for input_path in input_files {
+    let input = fs::read_to_string(&input_path)
+      .unwrap_or_else(|e| panic!("Failed to read input {}: {e}", input_path.display()));
+    let once = format(&input, &Configuration::default()).unwrap_or_else(|e| {
+      panic!("format() failed for {}: {e:?}", input_path.display())
+    });
+    let twice = format(&once, &Configuration::default()).unwrap_or_else(|e| {
+      panic!("format() failed for {}: {e:?}", input_path.display())
+    });
+    assert_eq!(
+      once,
+      twice,
+      "formatting {} is not idempotent",
+      input_path.display()
+    );
+  }
+}
+
+#[test]
 fn format_empty_file_is_single_line() {
   use beancount_formatter::configuration::{Configuration, NewLineKind};
   use beancount_formatter::format;
