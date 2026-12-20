@@ -406,11 +406,20 @@ impl<'a> FormatterContext<'a> {
     }
     lines[0] = header_line;
 
+    let postings = txn
+      .body
+      .iter()
+      .filter_map(|item| match item {
+        ast::TransactionBody::Posting(posting) => Some(posting),
+        _ => None,
+      })
+      .collect::<Vec<_>>();
+
     let mut posting_line_indices = Vec::new();
     let mut min_indent = usize::MAX;
 
-    for posting in &txn.postings {
-      let offset = posting.span.start.saturating_sub(txn.span.start);
+    for posting in &postings {
+      let offset = posting.content.span.start.saturating_sub(txn.span.start);
       let line_idx = count_newlines_up_to(txn_text, offset);
       posting_line_indices.push(line_idx);
       if let Some(line) = lines.get(line_idx) {
@@ -423,13 +432,14 @@ impl<'a> FormatterContext<'a> {
       min_indent = (self.config.indent_width as usize) * 2;
     }
 
-    self.last_txn_min_indent = if txn.postings.is_empty() {
+    self.last_txn_min_indent = if postings.is_empty() {
       None
     } else {
       Some(min_indent)
     };
 
-    for (posting, &line_idx) in txn.postings.iter().zip(posting_line_indices.iter()) {
+    for (posting_item, &line_idx) in postings.iter().zip(posting_line_indices.iter()) {
+      let posting = &posting_item.content;
       let flag = posting.opt_flag.as_ref().map(|f| f.content.trim());
       let account = posting.account.content.trim();
       let trailing =
@@ -462,7 +472,7 @@ impl<'a> FormatterContext<'a> {
 
       line = align_trailing(line, trailing, self.config.line_width as usize);
 
-      if let Some(comment) = &posting.comment {
+      if let Some(comment) = &posting_item.comment {
         line = append_comment(line, &format_comment(comment), self.config, true);
       }
 
@@ -481,7 +491,11 @@ impl<'a> FormatterContext<'a> {
     self.write(&lines.join("\n"));
   }
 
-  fn format_key_values(&mut self, key_values: &[ast::KeyValue<'a>], full_source: &str) {
+  fn format_key_values(
+    &mut self,
+    key_values: &[ast::MetadataItem<'a>],
+    full_source: &str,
+  ) {
     if key_values.is_empty() {
       return;
     }
@@ -491,7 +505,11 @@ impl<'a> FormatterContext<'a> {
     for kv in key_values {
       self.write("\n");
 
-      let slice = &full_source[kv.span.start..kv.span.end];
+      let span = match kv {
+        ast::MetadataItem::KeyValue(kv) => kv.content.span,
+        ast::MetadataItem::Comment(comment) => comment.span,
+      };
+      let slice = &full_source[span.start..span.end];
       let mut text = normalize_indentation(slice, self.config.indent_width);
       if text.ends_with('\n') {
         text.pop();
