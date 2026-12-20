@@ -518,8 +518,17 @@ fn format_content(content: &str, formatting_config: &Configuration) -> Result<St
     format!("{}\n", content)
   };
 
-  let content = strip_legacy_blank_lines(content);
-  let directives = parse_source(&content);
+  let mut content = content;
+  let mut directives = parse_source(&content);
+  loop {
+    let ranges = legacy_blank_line_ranges(&content, &directives);
+    if ranges.is_empty() {
+      break;
+    }
+    drop(directives);
+    content = remove_ranges(&content, &ranges);
+    directives = parse_source(&content);
+  }
 
   let newline = match formatting_config.new_line {
     NewLineKind::LF => "\n",
@@ -725,45 +734,42 @@ fn starts_indented(dir: &Directive<'_>, text: &str) -> bool {
     > 0
 }
 
-fn strip_legacy_blank_lines(mut content: String) -> String {
-  loop {
-    let ranges = {
-      let directives = parse_source(&content);
-      let mut ranges = Vec::new();
-      for pair in directives.windows(2) {
-        if matches!(pair[0], Directive::Transaction(_))
-          && matches!(pair[1], Directive::Comment(_) | Directive::Raw(_))
-          && starts_indented(&pair[1], &content)
-        {
-          let start = directive_span(&pair[0]).end;
-          let end = directive_span(&pair[1]).start;
-          if start < end
-            && content[start..end]
-              .chars()
-              .all(|c| matches!(c, ' ' | '\t' | '\r' | '\n'))
-          {
-            ranges.push((start, end));
-          }
-        }
+fn legacy_blank_line_ranges(
+  content: &str,
+  directives: &[Directive<'_>],
+) -> Vec<(usize, usize)> {
+  let mut ranges = Vec::new();
+  for pair in directives.windows(2) {
+    if matches!(pair[0], Directive::Transaction(_))
+      && matches!(pair[1], Directive::Comment(_) | Directive::Raw(_))
+      && starts_indented(&pair[1], content)
+    {
+      let start = directive_span(&pair[0]).end;
+      let end = directive_span(&pair[1]).start;
+      if start < end
+        && content[start..end]
+          .chars()
+          .all(|c| matches!(c, ' ' | '\t' | '\r' | '\n'))
+      {
+        ranges.push((start, end));
       }
-      ranges
-    };
-    if ranges.is_empty() {
-      return content;
     }
-
-    let mut rebuilt = String::with_capacity(content.len());
-    let mut last = 0;
-    for (start, end) in ranges {
-      if start < last {
-        continue;
-      }
-      rebuilt.push_str(&content[last..start]);
-      last = end;
-    }
-    rebuilt.push_str(&content[last..]);
-    content = rebuilt;
   }
+  ranges
+}
+
+fn remove_ranges(content: &str, ranges: &[(usize, usize)]) -> String {
+  let mut rebuilt = String::with_capacity(content.len());
+  let mut last = 0;
+  for &(start, end) in ranges {
+    if start < last {
+      continue;
+    }
+    rebuilt.push_str(&content[last..start]);
+    last = end;
+  }
+  rebuilt.push_str(&content[last..]);
+  rebuilt
 }
 
 fn leading_indent_width(line: &str, indent_width: u8) -> usize {
