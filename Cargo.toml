@@ -14,7 +14,7 @@ description = "Beancount formatter library and tooling."
 [workspace.dependencies]
 anyhow = "1.0.105"
 beancount-formatter = { path = "./crates/beancount-formatter/" }
-beancount-parser = { git = "https://github.com/trim21/beancount.git", rev = "fd7760a77a17006be42e12d7da0270aa09b15e2e" }
+beancount-parser = { git = "https://github.com/trim21/beancount.git", rev = "749a3f0a7ca4d64ade373b58aa6b2d0fa13f37f9" }
 serde = { version = "1.0.230", features = ["derive"] }
 
 [profile.release]
