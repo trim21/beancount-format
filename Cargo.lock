@@ -170,7 +170,7 @@ dependencies = [
 [[package]]
 name = "beancount-parser"
 version = "3.3.0-alpha.0"
-source = "git+https://github.com/trim21/beancount.git?rev=749a3f0a7ca4d64ade373b58aa6b2d0fa13f37f9#749a3f0a7ca4d64ade373b58aa6b2d0fa13f37f9"
+source = "git+https://github.com/trim21/beancount.git?rev=8bd8b222f9c7846129163e7e513f11b7fcb29dac#8bd8b222f9c7846129163e7e513f11b7fcb29dac"
 dependencies = [
  "anyhow",
  "ariadne",
